@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registro de Aulas</title>
+    <!-- Tailwind CSS CDN para estilo responsivo e moderno -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4 md:p-8">
+    <div class="bg-white rounded-xl shadow-lg w-full max-w-4xl p-6 md:p-10 border-t-8 border-indigo-600">
+        <header class="text-center mb-6 md:mb-10">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800 mb-2">Registro de Aulas</h1>
+            <p id="subtitulo" class="text-gray-500 text-lg">Visualizar conteúdo registrado.</p>
+        </header>
+
+        <!-- Container principal para o conteúdo da aplicação -->
+        <div id="app-container">
+            <!-- Loading state -->
+            <div id="loading" class="text-center text-gray-500 mt-8" style="display: none;">
+                <p>Carregando dados...</p>
+            </div>
+            
+            <!-- Mensagem de erro/sucesso -->
+            <div id="status-message" class="text-center mt-8 text-gray-700"></div>
+
+            <!-- Login do Professor -->
+            <div id="teacher-login" class="text-center" style="display: none;">
+                <p class="text-gray-600 mb-4">Para registrar conteúdo, faça login como professor.</p>
+                <div class="flex flex-col items-center">
+                    <input type="password" id="teacher-password" class="w-full md:w-2/3 px-4 py-3 rounded-lg border-2 border-gray-300 focus:outline-none focus:border-indigo-500 transition-colors" placeholder="Digite a senha do professor">
+                    <button id="login-button" class="mt-4 w-full md:w-2/3 bg-indigo-600 text-white font-bold py-3 rounded-lg hover:bg-indigo-700 transition-colors shadow-md">
+                        Entrar como Professor
+                    </button>
+                    <p id="login-message" class="mt-2 text-sm text-red-500" style="display: none;"></p>
+                </div>
+            </div>
+
+            <!-- Formulário do Professor -->
+            <div id="teacher-view" style="display: none;">
+                <form id="lesson-form" class="space-y-4">
+                    <div>
+                        <label for="lesson-date" class="block text-sm font-medium text-gray-700">Data:</label>
+                        <input type="date" id="lesson-date" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                    </div>
+                    <div>
+                        <label for="lesson-discipline" class="block text-sm font-medium text-gray-700">Disciplina:</label>
+                        <input type="text" id="lesson-discipline" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Ex: Matemática">
+                    </div>
+                    <div>
+                        <label for="lesson-subject" class="block text-sm font-medium text-gray-700">Assunto:</label>
+                        <textarea id="lesson-subject" required rows="3" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"></textarea>
+                    </div>
+                    <div>
+                        <label for="lesson-activities" class="block text-sm font-medium text-gray-700">Atividades:</label>
+                        <textarea id="lesson-activities" required rows="5" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"></textarea>
+                    </div>
+                    <button type="submit" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                        Adicionar Registro
+                    </button>
+                </form>
+            </div>
+
+            <!-- Lista de Aulas (para alunos e professores) -->
+            <div id="lessons-list" class="mt-8 space-y-6">
+                <!-- Lições serão inseridas aqui via JavaScript -->
+            </div>
+
+            <!-- Footer com ID do usuário para identificação -->
+            <footer class="mt-8 text-center text-gray-400 text-xs">
+                <p>ID do Usuário: <span id="user-id-display"></span></p>
+                <p>ID do App: <span id="app-id-display"></span></p>
+            </footer>
+        </div>
+    </div>
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithCustomToken, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Variáveis globais para Firebase e Firestore, fornecidas pelo ambiente.
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // Exibe o ID do usuário e do app para facilitar a colaboração.
+        document.getElementById('app-id-display').textContent = appId;
+        const userIdDisplay = document.getElementById('user-id-display');
+
+        // Referências ao DOM
+        const appContainer = document.getElementById('app-container');
+        const loadingDiv = document.getElementById('loading');
+        const statusMessageDiv = document.getElementById('status-message');
+        const teacherLoginDiv = document.getElementById('teacher-login');
+        const teacherViewDiv = document.getElementById('teacher-view');
+        const lessonsList = document.getElementById('lessons-list');
+        const lessonForm = document.getElementById('lesson-form');
+        const loginButton = document.getElementById('login-button');
+        const teacherPasswordInput = document.getElementById('teacher-password');
+        const loginMessage = document.getElementById('login-message');
+        const subtitulo = document.getElementById('subtitulo');
+
+        // Constantes e estados
+        const TEACHER_PASSWORD = "professor"; // Senha simples para o modo professor
+        let isTeacherMode = false;
+        let db;
+        let auth;
+        let userId;
+
+        // Função para mostrar ou esconder elementos da UI
+        function updateUI() {
+            if (isTeacherMode) {
+                teacherLoginDiv.style.display = 'none';
+                teacherViewDiv.style.display = 'block';
+                subtitulo.textContent = 'Adicionar um novo registro.';
+            } else {
+                teacherLoginDiv.style.display = 'block';
+                teacherViewDiv.style.display = 'none';
+                subtitulo.textContent = 'Visualizar conteúdo registrado.';
+            }
+        }
+
+        // Função que converte URLs em links clicáveis
+        function linkify(text) {
+            // Regex para encontrar URLs que começam com http/https ou www.
+            const urlRegex = /(\b(https?:\/\/[^\s]+|www\.[^\s]+)\b)/g;
+            return text.replace(urlRegex, (url) => {
+                let link = url;
+                // Adiciona 'http://' se a URL não tiver
+                if (!link.startsWith('http://') && !link.startsWith('https://')) {
+                    link = 'http://' + link;
+                }
+                return `<a href="${link}" target="_blank" class="text-indigo-600 hover:underline break-all">${url}</a>`;
+            });
+        }
+
+        // Função para renderizar as lições na lista
+        function renderLessons(lessons) {
+            lessonsList.innerHTML = '';
+            if (lessons.length === 0) {
+                lessonsList.innerHTML = '<p class="text-center text-gray-500">Nenhum registro encontrado.</p>';
+                return;
+            }
+            lessons.forEach(lesson => {
+                const card = document.createElement('div');
+                card.classList.add('bg-gray-50', 'rounded-lg', 'p-4', 'shadow-sm', 'border', 'border-gray-200');
+                
+                // Converte as atividades para incluir links clicáveis
+                const activitiesWithLinks = linkify(lesson.activities);
+
+                // HTML do card atualizado para incluir a disciplina e links
+                card.innerHTML = `
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="bg-indigo-100 text-indigo-800 text-sm font-medium px-2.5 py-0.5 rounded-full">${lesson.discipline}</span>
+                        <p class="text-xs text-gray-400">${new Date(lesson.date).toLocaleDateString('pt-BR', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                    </div>
+                    <h3 class="text-lg md:text-xl font-semibold text-gray-800 mb-2">${lesson.subject}</h3>
+                    <p class="text-gray-600 whitespace-pre-wrap">${activitiesWithLinks}</p>
+                `;
+                lessonsList.appendChild(card);
+            });
+        }
+        
+        // Função principal de inicialização do Firebase e listeners
+        async function initializeAppAndListeners() {
+            loadingDiv.style.display = 'block';
+            statusMessageDiv.textContent = '';
+            
+            try {
+                if (!firebaseConfig) {
+                    statusMessageDiv.textContent = "Erro: Configuração do banco de dados não encontrada. Por favor, publique o aplicativo para ativá-lo.";
+                    loadingDiv.style.display = 'none';
+                    return; // Interrompe a execução
+                }
+
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Autenticação inicial
+                try {
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Erro ao autenticar:", error);
+                    await signInAnonymously(auth);
+                }
+
+                // Listener para a mudança de estado da autenticação
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        userIdDisplay.textContent = userId;
+                        
+                        // Define o caminho da coleção de forma segura para o app
+                        const lessonsRef = collection(db, `artifacts/${appId}/public/data/lessons`);
+                        
+                        // Real-time listener para os registros de aulas
+                        const q = query(lessonsRef, orderBy('date', 'desc'));
+                        onSnapshot(q, (querySnapshot) => {
+                            const lessons = [];
+                            querySnapshot.forEach((doc) => {
+                                lessons.push(doc.data());
+                            });
+                            renderLessons(lessons);
+                            loadingDiv.style.display = 'none';
+                            updateUI();
+                        }, (error) => {
+                            console.error("Erro ao carregar dados em tempo real:", error);
+                            lessonsList.innerHTML = `<p class="text-center text-red-500">Erro ao carregar os dados. Tente novamente mais tarde.</p>`;
+                            loadingDiv.style.display = 'none';
+                        });
+
+                    } else {
+                        userIdDisplay.textContent = 'Deslogado';
+                        loadingDiv.style.display = 'none';
+                    }
+                });
+
+                // Lidar com o envio do formulário do professor
+                lessonForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+
+                    const lessonDate = document.getElementById('lesson-date').value;
+                    const lessonDiscipline = document.getElementById('lesson-discipline').value;
+                    const lessonSubject = document.getElementById('lesson-subject').value;
+                    const lessonActivities = document.getElementById('lesson-activities').value;
+
+                    if (!lessonDate || !lessonDiscipline || !lessonSubject || !lessonActivities) {
+                        return; // Evita envio de formulário vazio
+                    }
+                    
+                    try {
+                        const lessonsRef = collection(db, `artifacts/${appId}/public/data/lessons`);
+                        await addDoc(lessonsRef, {
+                            date: lessonDate,
+                            discipline: lessonDiscipline,
+                            subject: lessonSubject,
+                            activities: lessonActivities,
+                            createdAt: new Date(),
+                            userId: userId
+                        });
+
+                        lessonForm.reset();
+                    } catch (e) {
+                        console.error("Erro ao adicionar registro: ", e);
+                        lessonsList.innerHTML = `<p class="text-center text-red-500">Erro ao salvar o registro. Verifique a conexão.</p>`;
+                    }
+                });
+
+                // Lidar com o login do professor
+                loginButton.addEventListener('click', () => {
+                    if (teacherPasswordInput.value === TEACHER_PASSWORD) {
+                        isTeacherMode = true;
+                        updateUI();
+                        loginMessage.style.display = 'none';
+                    } else {
+                        isTeacherMode = false;
+                        loginMessage.textContent = "Senha incorreta. Tente novamente.";
+                        loginMessage.style.display = 'block';
+                    }
+                });
+
+            } catch (error) {
+                console.error("Falha ao inicializar o app: ", error);
+                lessonsList.innerHTML = `<p class="text-center text-red-500">Não foi possível conectar ao banco de dados. Verifique a configuração e tente novamente.</p>`;
+                loadingDiv.style.display = 'none';
+            }
+        }
+
+        initializeAppAndListeners();
+    </script>
+</body>
+</html>
